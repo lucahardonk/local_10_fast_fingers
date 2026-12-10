@@ -1,422 +1,161 @@
-# Local 10FastFingers-style Typing Test (Flask)
+# Local 10 Fast Fingers
 
-A simple Flask web app inspired by 10FastFingers.
+A self-hosted typing-speed trainer inspired by 10FastFingers: timed word tests, live correct/wrong feedback, and a history page with a WPM and accuracy progress chart.
 
-- Login with **username only** (no password)
-- Choose test duration (1/2/5/10 minutes)
-- Type a stream of random words (from a fixed wordlist)
-- Live feedback: correct words **green**, wrong words **red**
-- Shows **current word + next 20 words**
-- End-of-test stats: correct, wrong, total, WPM, accuracy
-- Saves results to a local **SQLite** database
-- History page with a **progress graph** (WPM + Accuracy)
+![Type: Personal project](https://img.shields.io/badge/Type-Personal%20project-blue)
+![Status: In use](https://img.shields.io/badge/Status-In%20use-brightgreen)
+![Category: Dev Ops](https://img.shields.io/badge/Category-Dev%20Ops-purple)
+![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Flask 3.0](https://img.shields.io/badge/Flask-3.0-000000?logo=flask&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
-## Project Structure
+![Local 10 Fast Fingers poster: typing test and test history screens](project_poster.png)
+
+## 📚 Contents
+
+- [Project Description](#project-description)
+- [How it works](#operation)
+- [Technology and engineering decisions](#technology)
+- [Project structure](#structure)
+- [File guide](#files)
+- [Installation and setup](#setup)
+- [Project photos](#photos)
+- [Authors and contributions](#authors)
+- [Future work](#future)
+
+<a id="project-description"></a>
+## 🎯 Project Description
+
+A simple recreation of [10FastFingers](https://10fastfingers.com/) to train my typing. The app itself is nothing special: the interesting part is the **deployment**.
+
+I used it to practise running real-world services on virtualisation platforms. It was **dockerised**, published on Docker Hub and deployed first on a **TrueNAS SCALE NAS**, then on a **Proxmox server with mirrored (redundant) NVMe disks**, in its own Docker container with a persistent database.
+
+<a id="operation"></a>
+## ⚙️ How It Works
+
+1. **Log in** with a username only (no password). New usernames are created automatically.
+2. **Choose a duration:** 1, 2, 5 or 10 minutes.
+3. **Type.** The current word is highlighted and the next 20 words are shown. Press **Space** after each word: correct words turn **green**, wrong ones **red**.
+4. **Results.** When the timer ends you see correct, wrong and total words, WPM and accuracy, and the result is saved.
+5. **History.** A chart shows WPM and accuracy over time, with averages, best WPM and a table of every test.
+
+| Stat | Formula |
+| --- | --- |
+| WPM | correct words ÷ minutes |
+| Accuracy | correct words ÷ total words × 100 |
+| Total words | correct + wrong |
+
+<a id="technology"></a>
+## 🛠️ Technology and Engineering Decisions
+
+| Technology or component | Role in this build | What I personally did |
+| --- | --- | --- |
+| Flask 3.0 | Web server, routes, sessions | Wrote the login, test, result-saving and history routes |
+| Flask-SQLAlchemy + SQLite | Stores users and test results | Defined the `User` and `TestResult` models |
+| HTML/CSS/JavaScript templates | Test UI, timer, live word colouring | Built the four pages (login, dashboard, test, history) |
+| Chart.js (CDN) | Progress chart on the history page | Plotted WPM and accuracy per test |
+| Docker + Docker Compose | Packaging and deployment | Wrote the `Dockerfile` and compose file with a named volume |
+| Docker Hub | Image distribution to the servers | Tagged and pushed the image, then pulled it on the NAS |
+| TrueNAS SCALE → Proxmox (mirrored NVMe) | Always-on home hosting | Deployed the container with persistent storage on both platforms |
+
+### 🔍 Engineering Spotlight: Persistent data in a container
+
+**Why I used it:** a container is disposable. If the database lived inside it, every image update would wipe the whole typing history.
+
+**Implementation:**
+- Flask-SQLAlchemy writes the SQLite file to `/app/instance/typing_test.db`.
+- The `Dockerfile` creates `instance/`, and [`docker-compose.yml`](docker-compose.yml) mounts a named volume (`typing-test-data`) on `/app/instance`.
+- On the NAS, the same path is mapped to a host dataset (e.g. `/mnt/<pool>/configurations/typing-test/instance`), so the history survives container updates and restarts.
+
+<a id="structure"></a>
+## 🔧 Project Structure
 
 ```
-local_10_fast_fingers/
-├─ app.py
-├─ requirements.txt
-├─ Dockerfile
-├─ docker-compose.yml
-├─ .dockerignore
-├─ README.md
-└─ templates/
-   ├─ login.html
-   ├─ dashboard.html
-   ├─ test.html
-   └─ history.html
+Browser ──▶ Flask (app.py, port 5000)
+              ├── /            login (username only, session cookie)
+              ├── /dashboard   choose 1 / 2 / 5 / 10 minutes
+              ├── /test/<s>    typing test (JS timer, word colouring)
+              │     ├── GET  /get_words   → 1000 random words from the word list
+              │     └── POST /save_result → TestResult row
+              └── /history     results table + Chart.js progress chart
+                         │
+                         ▼
+              SQLite (instance/typing_test.db) ◀── Docker volume / NAS dataset
 ```
 
-When you run the app for the first time, Flask/SQLAlchemy will create a local SQLite database at:
+<a id="files"></a>
+## 📁 File Guide
 
-- `instance/typing_test.db`
+| File or folder | Why open it? |
+| --- | --- |
+| [`app.py`](app.py) | Flask app: word list, database models and all routes |
+| [`templates/test.html`](templates/test.html) | Typing test: timer, highlighting, WPM/accuracy calculation |
+| [`templates/history.html`](templates/history.html) | Stats cards, progress chart and results table |
+| [`templates/dashboard.html`](templates/dashboard.html) | Duration picker |
+| [`templates/login.html`](templates/login.html) | Username login |
+| [`Dockerfile`](Dockerfile) | Python 3.11-slim image |
+| [`docker-compose.yml`](docker-compose.yml) | Service on port 5000 with the persistent volume |
+| [`requirements.txt`](requirements.txt) | Flask, Flask-SQLAlchemy, Werkzeug |
+| `media/` | Screenshots used in this README |
+| `project_poster.png` | Project poster |
 
-## Requirements
+<a id="setup"></a>
+## 🚀 Installation and Setup
 
-- Python 3.9+ recommended
-- Linux / WSL / macOS / Windows (WSL works well)
+**Requirements:** Python 3.11+ or Docker with Docker Compose.
 
-Python dependencies are listed in `requirements.txt`.
-
-## Setup (venv)
-
-From the project folder:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-## Run
-
-```bash
-python app.py
-```
-
-Then open:
-
-- http://localhost:5000
-
-## How to Use
-
-1. Open the app and enter a username.
-2. Choose a duration (1, 2, 5, or 10 minutes).
-3. Start typing.
-   - Press **Space** after each word to submit it.
-   - The current word is highlighted.
-   - Correct words turn green; wrong words turn red.
-4. When time ends, results are shown and saved automatically.
-5. Visit **History** to see your progress chart + all test results.
-
----
-
-## Docker Setup
-
-### Prerequisites
-
-**Important:** For Docker/NAS deployment, make sure `app.py` binds to all interfaces:
-
-```python
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=False)
-```
-
-Without `host="0.0.0.0"`, Flask only listens on localhost inside the container and won't be accessible from outside.
-
-### Quick Start (Local Docker)
-
-#### Build the image
-```bash
-docker build -t typing-test:latest .
-```
-
-#### Run the container
-```bash
-docker run -d --name typing-test-app -p 5000:5000 typing-test:latest
-```
-
-#### Access the app
-Open your browser:
-- http://localhost:5000
-
-### Persistent Database (Recommended)
-
-The SQLite database is stored at `/app/instance/typing_test.db` inside the container.
-
-**Without a volume/bind-mount, you lose all history when the container is recreated.**
-
-#### Option A: Named volume (easiest)
-```bash
-docker run -d \
-  --name typing-test-app \
-  -p 5000:5000 \
-  -v typing-test-data:/app/instance \
-  typing-test:latest
-```
-
-#### Option B: Bind mount (store DB in a specific host folder)
-```bash
-docker run -d \
-  --name typing-test-app \
-  -p 5000:5000 \
-  -v "$(pwd)/instance:/app/instance" \
-  typing-test:latest
-```
-
-### Docker Compose
-
-If you have `docker-compose.yml`:
-
-```bash
-# Start
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop
-docker-compose down
-
-# Rebuild after code changes
-docker-compose up -d --build
-```
-
-### Push to Docker Hub
-
-#### 1. Check your local image name
-```bash
-docker images
-```
-
-If built with `docker-compose`, the image might be named something like:
-- `local_10_fast_fingers-typing-test:latest`
-
-#### 2. Tag the image for Docker Hub
-```bash
-docker tag local_10_fast_fingers-typing-test:latest <dockerhub_user>/typing-test:latest
-```
-
-Replace `<dockerhub_user>` with your Docker Hub username (e.g., `lucahardonk`).
-
-#### 3. Login and push
-```bash
-docker login
-docker push <dockerhub_user>/typing-test:latest
-```
-
-### Pull and Run on NAS or Remote Server
-
-#### 1. Pull the image
-```bash
-docker pull <dockerhub_user>/typing-test:latest
-```
-
-If the repository is private, login first:
-```bash
-docker login
-```
-
-#### 2. Run with persistent storage
-```bash
-docker run -d \
-  --name typing-test-app \
-  -p 5000:5000 \
-  -v typing-test-data:/app/instance \
-  <dockerhub_user>/typing-test:latest
-```
-
-#### 3. Access from your network
-Open in your browser:
-- `http://<NAS_IP>:5000`
-
-Replace `<NAS_IP>` with the IP address of your NAS or server.
-
-### TrueNAS SCALE Setup
-
-#### Using the "Install Custom App" UI
-
-**Image Configuration:**
-- **Repository**: `<dockerhub_user>/typing-test`
-- **Tag**: `latest`
-- **Pull Policy**: `IfNotPresent`
-
-**Container Configuration:**
-- **Timezone**: Choose your timezone (e.g., `Europe/Rome`)
-- **Restart Policy**: `Unless Stopped`
-
-**Network Configuration:**
-- **Host Network**: OFF
-- **Ports**: Add port mapping
-  - **Container Port**: `5000`
-  - **Host Port**: `5000`
-  - **Protocol**: `TCP`
-
-**Storage Configuration (Important!):**
-
-1. **Create the host folder** (via SSH or TrueNAS UI):
+1. **Prepare:**
    ```bash
-   sudo mkdir -p /mnt/nvme_pool/configurations/typing-test/instance
-   ```
-
-   Replace `nvme_pool` with your actual pool name.
-
-2. **Add storage mapping**:
-   - **Type**: `Host Path (Path that already exists on the system)`
-   - **Host Path**: `/mnt/nvme_pool/configurations/typing-test/instance`
-   - **Mount Path**: `/app/instance`
-   - **Read Only**: OFF
-
-**Why map `/app/instance`?**  
-The Flask app writes the SQLite database to `/app/instance/typing_test.db` inside the container. By mounting this path to a NAS dataset, the database persists across container updates/restarts. Without this mapping, all test history is lost when the container is recreated.
-
-#### Using Docker CLI on TrueNAS SCALE
-
-```bash
-# Create the storage folder
-sudo mkdir -p /mnt/nvme_pool/configurations/typing-test/instance
-
-# Pull and run
-sudo docker pull <dockerhub_user>/typing-test:latest
-
-sudo docker run -d \
-  --name typing-test-app \
-  -p 5000:5000 \
-  -v /mnt/nvme_pool/configurations/typing-test/instance:/app/instance \
-  --restart unless-stopped \
-  <dockerhub_user>/typing-test:latest
-```
-
----
-
-## Database
-
-The app uses **SQLite** with **SQLAlchemy ORM**.
-
-### Tables
-
-#### `user`
-- `id` (primary key)
-- `username` (unique)
-
-#### `test_result`
-- `id` (primary key)
-- `user_id` (foreign key → `user.id`)
-- `duration` (test duration in seconds)
-- `correct_words` (number of correct words)
-- `wrong_words` (number of wrong words)
-- `total_words` (total words typed)
-- `wpm` (words per minute)
-- `accuracy` (percentage)
-- `timestamp` (when the test was taken)
-
-### Inspect the Database
-
-```bash
-sqlite3 instance/typing_test.db
-```
-
-```sql
-.tables
-.schema user
-.schema test_result
-SELECT * FROM user;
-SELECT * FROM test_result;
-.quit
-```
-
----
-
-## Git Best Practices
-
-### What NOT to commit
-
-Create a `.gitignore` file:
-
-```
-.venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-*.so
-*.egg
-*.egg-info/
-dist/
-build/
-instance/
-*.db
-.DS_Store
-```
-
-### What TO commit
-
-- `app.py`
-- `requirements.txt`
-- `Dockerfile`
-- `docker-compose.yml`
-- `.dockerignore`
-- `templates/`
-- `README.md`
-- `.gitignore`
-
-**Never commit:**
-- `.venv/` (virtual environment - not portable, platform-specific)
-- `instance/` (database folder - contains user data)
-- `*.db` (database files)
-
-### Sharing the Project
-
-Share the code (not the venv or database):
-
-**Option 1: Via Git**
-1. Push to Git (GitHub, GitLab, etc.)
-2. Others clone and run:
-   ```bash
-   git clone <your-repo-url>
+   git clone https://github.com/lucahardonk/local_10_fast_fingers.git
    cd local_10_fast_fingers
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   python app.py
    ```
+2. **Configure:** nothing is required for a local test. For a real deployment, change `app.secret_key` in `app.py` and set `debug=False`.
+3. **Run:**
+   - Docker: `docker compose up -d --build`
+   - Python: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python app.py`
+4. **Verify:** open `http://localhost:5000`, log in with any username and start a 1-minute test.
 
-**Option 2: Via Docker Hub**
-```bash
-docker pull <dockerhub_user>/typing-test:latest
-docker run -d -p 5000:5000 -v typing-test-data:/app/instance <dockerhub_user>/typing-test:latest
-```
-
----
-
-## Stats Explained
-
-- **WPM (Words Per Minute)**: `(correct_words / duration_in_minutes)`
-- **Accuracy**: `(correct_words / total_words) × 100%`
-- **Total Words**: `correct_words + wrong_words`
-
----
-
-## Troubleshooting
-
-### Can't connect to the app (Docker)
-Make sure `app.py` uses:
-```python
-app.run(host="0.0.0.0", port=5000, debug=False)
-```
-
-Check container logs:
-```bash
-docker logs typing-test-app
-```
-
-### Port already in use
-Change the host port:
-```bash
-docker run -d -p 8080:5000 --name typing-test-app typing-test:latest
-```
-Then access at `http://localhost:8080`
-
-### Database not persisting (Docker)
-Make sure you're using a volume or bind mount:
-```bash
--v typing-test-data:/app/instance
-```
-
-Check if the volume exists:
-```bash
-docker volume ls
-docker volume inspect typing-test-data
-```
-
-### Permission errors on NAS
-If you get permission errors writing to the bind-mounted folder:
+#### Deploying on a NAS / home server
 
 ```bash
-sudo chmod -R 777 /mnt/nvme_pool/configurations/typing-test/instance
+# on the build machine
+docker tag local_10_fast_fingers-typing-test:latest <dockerhub_user>/typing-test:latest
+docker login && docker push <dockerhub_user>/typing-test:latest
+
+# on the server
+sudo mkdir -p /mnt/<pool>/configurations/typing-test/instance
+sudo docker run -d --name typing-test-app -p 5000:5000 \
+  -v /mnt/<pool>/configurations/typing-test/instance:/app/instance \
+  --restart unless-stopped <dockerhub_user>/typing-test:latest
 ```
 
-Or run container with specific user:
-```bash
-docker run -d \
-  --name typing-test-app \
-  -p 5000:5000 \
-  -v /mnt/nvme_pool/configurations/typing-test/instance:/app/instance \
-  --user $(id -u):$(id -g) \
-  typing-test:latest
-```
+On TrueNAS SCALE the same settings go into **Install Custom App**: image `<dockerhub_user>/typing-test:latest`, port 5000 → 5000, and a host-path storage entry mounted on `/app/instance`.
 
----
+**Troubleshooting:**
+- History disappears after an update → the `/app/instance` volume or host path isn't mounted.
+- Permission errors on the NAS folder → fix the dataset permissions or run the container with `--user $(id -u):$(id -g)`.
+- Port 5000 already in use → map another host port, e.g. `-p 8080:5000`.
 
-## License
+<a id="photos"></a>
+## 🖼️ Project Photos
 
-This project is open source. Feel free to modify and distribute.
+![Typing test screen with the highlighted current word and the next words](media/typing_test.png)
 
----
+*The test screen: timer and live counters at the top, the current word highlighted, and the input box below.*
 
-## Credits
+![Test history page with stats cards, WPM/accuracy chart and results table](media/test_history.png)
 
-Inspired by [10FastFingers](https://10fastfingers.com/).
+*The history page: average and best WPM, average accuracy, number of tests, the progress chart and every saved result.*
+
+<a id="authors"></a>
+## 👤 Authors and Contributions
+
+- **Luca Hardonk** built the app, containerised it and deployed it on his TrueNAS and Proxmox servers.
+- The idea and test format are inspired by [10FastFingers](https://10fastfingers.com/).
+
+<a id="future"></a>
+## 🔭 Future Work
+
+- **What I'd add:** an Italian word list (or a language selector) and per-word error statistics, to train the words I get wrong most often.
+- **What I'd do differently:** move the secret key and debug flag to environment variables instead of hard-coding them in `app.py`, so the same image is safe to deploy anywhere.
